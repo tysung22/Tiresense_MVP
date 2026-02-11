@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TireSense MVP</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin: 8px 0; }
+    .slot { border:1px solid #ddd; border-radius:10px; padding:10px; }
+    .box { padding:10px; border:1px solid #ddd; border-radius:10px; margin-top:10px; white-space:pre-wrap; }
+    button { cursor:pointer; }
+    .muted { color:#666; font-size:13px; }
+    ul { margin: 6px 0 0 18px; }
+  </style>
+</head>
+<body>
+  <h1>TireSense MVP</h1>
+  <p class="muted">슬롯(1~3)에서 사진을 하나씩 “올려 담고” → 전송 버튼으로 1~3장을 서버로 보냄</p>
+
+  <div class="row">
+    <input id="tire_size" placeholder="예: 245/45R18" />
+    <span class="muted" id="countHint">대기열 0장</span>
+  </div>
+
+  <!-- 슬롯 3개 -->
+  <div class="row">
+    <div class="slot">
+      <b>슬롯 1</b><br/>
+      <input id="f1" type="file" accept="image/*" />
+      <button id="u1">업로드 1</button>
+      <div class="muted" id="s1">선택 없음</div>
+    </div>
+
+    <div class="slot">
+      <b>슬롯 2</b><br/>
+      <input id="f2" type="file" accept="image/*" />
+      <button id="u2">업로드 2</button>
+      <div class="muted" id="s2">선택 없음</div>
+    </div>
+
+    <div class="slot">
+      <b>슬롯 3</b><br/>
+      <input id="f3" type="file" accept="image/*" />
+      <button id="u3">업로드 3</button>
+      <div class="muted" id="s3">선택 없음</div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:10px;">
+    <button id="sendBtn">전송</button>
+    <button id="clearBtn">비우기</button>
+  </div>
+
+  <div class="box">
+    <div><b>대기열(전송 예정)</b> <span class="muted">(최대 3장)</span></div>
+    <ul id="queueList"></ul>
+  </div>
+
+  <pre id="log" class="box"></pre>
+
+  <script>
+    // ===== 정규화 =====
+    const normalizeTireSize = (raw) => {
+      if (!raw) return '';
+      let s = String(raw).trim().toUpperCase().replace(/[\s\-]/g, '');
+
+      let m = s.match(/^(\d{3})\/?(\d{2})(?:Z?R)?(\d{2})$/);
+      if (m) return `${m[1]}/${m[2]}R${m[3]}`;
+
+      m = s.match(/^(\d{3})(\d{2})(\d{2})$/);
+      if (m) return `${m[1]}/${m[2]}R${m[3]}`;
+
+      m = s.match(/(\d{3})\D*(\d{2})\D*(\d{2})/);
+      if (m) return `${m[1]}/${m[2]}R${m[3]}`;
+
+      return raw;
+    };
+
+    const log = (msg) => {
+      document.querySelector('#log').textContent = String(msg);
+    };
+
+    // ===== 대기열(최대 3장) =====
+    const queue = []; // File[]
+    const fileKey = (f) => `${f.name}__${f.size}__${f.lastModified}`;
+
+    const render = () => {
+      document.querySelector('#countHint').textContent = `대기열 ${queue.length}장`;
+
+      const ul = document.querySelector('#queueList');
+      ul.innerHTML = '';
+      if (queue.length === 0) {
+        const li = document.createElement('li');
+        li.className = 'muted';
+        li.textContent = '아직 대기열이 비어 있습니다. 슬롯에서 업로드 1/2/3을 눌러 담아주세요.';
+        ul.appendChild(li);
+        return;
+      }
+      queue.forEach((f, i) => {
+        const li = document.createElement('li');
+        li.textContent = `${i + 1}. ${f.name}`;
+        ul.appendChild(li);
+      });
+    };
+    render();
+
+    // 슬롯 상태 표시
+    const setSlotText = (slotId, text) => {
+      document.querySelector(slotId).textContent = text;
+    };
+
+    // 슬롯 업로드(=대기열에 추가)
+    const addFromSlot = (inputId, statusId) => {
+      const input = document.querySelector(inputId);
+      const f = input.files?.[0];
+      if (!f) {
+        log('먼저 해당 슬롯에서 사진을 선택해줘.');
+        return;
+      }
+
+      // 이미 3장 차면 막기
+      if (queue.length >= 3) {
+        log('대기열이 이미 3장이다. 비우기 후 다시 담아줘.');
+        return;
+      }
+
+      // 중복 방지
+      const exists = new Set(queue.map(fileKey));
+      if (exists.has(fileKey(f))) {
+        log('같은 파일이 이미 대기열에 있어. 다른 사진을 선택해줘.');
+        return;
+      }
+
+      queue.push(f);
+      render();
+      setSlotText(statusId, `담김: ${f.name}`);
+
+      // 같은 파일 다시 선택 가능하도록 초기화
+      input.value = '';
+
+      log(`대기열에 추가됨 (${queue.length}/3): ${f.name}`);
+    };
+
+    document.querySelector('#u1').addEventListener('click', () => addFromSlot('#f1', '#s1'));
+    document.querySelector('#u2').addEventListener('click', () => addFromSlot('#f2', '#s2'));
+    document.querySelector('#u3').addEventListener('click', () => addFromSlot('#f3', '#s3'));
+
+    // 비우기
+    document.querySelector('#clearBtn').addEventListener('click', () => {
+      queue.length = 0;
+      render();
+      setSlotText('#s1', '선택 없음');
+      setSlotText('#s2', '선택 없음');
+      setSlotText('#s3', '선택 없음');
+      log('대기열을 비웠어.');
+    });
+
+    // 전송(대기열 1~3장 서버로)
+    document.querySelector('#sendBtn').addEventListener('click', async () => {
+      if (queue.length === 0) {
+        log('대기열이 비어있어. 슬롯에서 업로드 1/2/3으로 먼저 담아줘.');
+        return;
+      }
+
+      const form = new FormData();
+      queue.forEach((f) => form.append('images', f));
+
+      log(`전송 중... (${queue.length}장)\n- ` + queue.map(f => f.name).join('\n- '));
+
+      try {
+        const res = await fetch('http://127.0.0.1:5000/api/vision-size', {
+          method: 'POST',
+          body: form
+        });
+
+        const data = await res.json();
+        if (data.ok && data.picked) {
+        document.querySelector('#tire_size').value = data.picked.size;
+        setSlotText(`#s${data.picked.slot}`, `✅ 선택됨 (신뢰도 ${data.picked.confidence})`);
+}
+
+        log(JSON.stringify(data, null, 2));
+      } catch (e) {
+        log('에러: ' + e);
+      }
+    });
+  </script>
+</body>
+</html>
